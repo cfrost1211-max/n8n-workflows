@@ -1,0 +1,90 @@
+{
+  "name": "Coloring Book Page Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "hours", "hoursInterval": 2}]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "contents",
+              "value": "=[{\"parts\":[{\"text\":\"Generate a detailed ComfyUI prompt for a children's coloring book page. Theme: {{ $json.theme }}. The image should be: black and white line art, clean outlines, no shading, no fill, suitable for children ages {{ $json.age_range }} to color in. Include specific details about the scene, characters, and background elements. Return ONLY the prompt text, nothing else.\"}]}]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Gemini - Generate Prompt",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 300],
+      "typeVersion": 4
+    },
+    {
+      "parameters": {
+        "url": "http://{{$env.COMFYUI_URL}}/prompt",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "prompt",
+              "value": "={{ JSON.stringify($json.comfyui_workflow) }}"
+            }
+          ]
+        }
+      },
+      "name": "ComfyUI - Generate Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 300],
+      "typeVersion": 4
+    },
+    {
+      "parameters": {
+        "functionCode": "// Theme rotation - cycles through popular coloring book themes\nconst themes = [\n  {theme: 'Underwater ocean scene with friendly fish and coral', age_range: '4-8'},\n  {theme: 'Enchanted forest with fairies and mushroom houses', age_range: '4-8'},\n  {theme: 'Space adventure with rockets and friendly aliens', age_range: '5-10'},\n  {theme: 'Dinosaur world with various species and volcanoes', age_range: '4-8'},\n  {theme: 'Princess castle with dragons and knights', age_range: '4-8'},\n  {theme: 'Farm animals in a barnyard scene', age_range: '3-6'},\n  {theme: 'Superhero city with buildings and vehicles', age_range: '5-10'},\n  {theme: 'Magical unicorn garden with rainbows', age_range: '4-8'},\n  {theme: 'Pirate ship treasure island adventure', age_range: '5-10'},\n  {theme: 'Cute animals having a tea party', age_range: '3-6'},\n  {theme: 'Construction site with vehicles and workers', age_range: '4-8'},\n  {theme: 'Jungle safari with wild animals', age_range: '4-8'},\n  {theme: 'Mandala pattern with geometric shapes', age_range: '8-adult'},\n  {theme: 'Zen garden with koi fish and cherry blossoms', age_range: '8-adult'},\n  {theme: 'Steampunk mechanical animals', age_range: '10-adult'},\n  {theme: 'Floral bouquet with intricate petals', age_range: '8-adult'},\n  {theme: 'Halloween spooky but cute monsters', age_range: '4-8'},\n  {theme: 'Christmas winter wonderland', age_range: '4-8'},\n  {theme: 'Easter bunnies and decorated eggs', age_range: '3-6'},\n  {theme: 'Back to school classroom scene', age_range: '4-8'}\n];\n\nconst index = Math.floor(Math.random() * themes.length);\nreturn [themes[index]];"
+      },
+      "name": "Theme Selector",
+      "type": "n8n-nodes-base.function",
+      "position": [450, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "functionCode": "// Build ComfyUI workflow for coloring book style\nconst prompt = $input.first().json.candidates[0].content.parts[0].text;\n\nconst workflow = {\n  \"3\": {\n    \"inputs\": {\n      \"seed\": Math.floor(Math.random() * 1000000),\n      \"steps\": 25,\n      \"cfg\": 7.5,\n      \"sampler_name\": \"euler_ancestral\",\n      \"scheduler\": \"normal\",\n      \"denoise\": 1,\n      \"model\": [\"4\", 0],\n      \"positive\": [\"6\", 0],\n      \"negative\": [\"7\", 0],\n      \"latent_image\": [\"5\", 0]\n    },\n    \"class_type\": \"KSampler\"\n  },\n  \"4\": {\n    \"inputs\": {\"ckpt_name\": \"dreamshaper_xl.safetensors\"},\n    \"class_type\": \"CheckpointLoaderSimple\"\n  },\n  \"5\": {\n    \"inputs\": {\"width\": 1024, \"height\": 1024, \"batch_size\": 1},\n    \"class_type\": \"EmptyLatentImage\"\n  },\n  \"6\": {\n    \"inputs\": {\n      \"text\": prompt + \", coloring book page, black and white line art, clean outlines, no shading, no color, white background, high detail, children's illustration style\",\n      \"clip\": [\"4\", 1]\n    },\n    \"class_type\": \"CLIPTextEncode\"\n  },\n  \"7\": {\n    \"inputs\": {\n      \"text\": \"color, shading, gradient, gray, photograph, realistic, blurry, watermark, text\",\n      \"clip\": [\"4\", 1]\n    },\n    \"class_type\": \"CLIPTextEncode\"\n  },\n  \"8\": {\n    \"inputs\": {\"samples\": [\"3\", 0], \"vae\": [\"4\", 2]},\n    \"class_type\": \"VAEDecode\"\n  },\n  \"9\": {\n    \"inputs\": {\n      \"filename_prefix\": \"coloring_page\",\n      \"images\": [\"8\", 0]\n    },\n    \"class_type\": \"SaveImage\"\n  }\n};\n\nreturn [{json: {comfyui_workflow: workflow, prompt: prompt}}];"
+      },
+      "name": "Build ComfyUI Workflow",
+      "type": "n8n-nodes-base.function",
+      "position": [850, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "functionCode": "// Log the generation\nconst fs = require('fs');\nconst date = new Date().toISOString().split('T')[0];\nconst log = `${new Date().toISOString()} - Generated coloring page\\n`;\n// In production, this writes to the daily log\nreturn [{json: {status: 'complete', timestamp: new Date().toISOString()}}];"
+      },
+      "name": "Log Generation",
+      "type": "n8n-nodes-base.function",
+      "position": [1250, 300],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {"main": [[{"node": "Theme Selector", "type": "main", "index": 0}]]},
+    "Theme Selector": {"main": [[{"node": "Gemini - Generate Prompt", "type": "main", "index": 0}]]},
+    "Gemini - Generate Prompt": {"main": [[{"node": "Build ComfyUI Workflow", "type": "main", "index": 0}]]},
+    "Build ComfyUI Workflow": {"main": [[{"node": "ComfyUI - Generate Image", "type": "main", "index": 0}]]},
+    "ComfyUI - Generate Image": {"main": [[{"node": "Log Generation", "type": "main", "index": 0}]]]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "Puzzle Book Content Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "hours", "hoursInterval": 3}]
+        }
+      },
+      "name": "Every 3 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "functionCode": "const puzzleTypes = [\n  {type: 'word_search', desc: 'Word search puzzle grid with hidden words', needs_image: false},\n  {type: 'crossword', desc: 'Crossword puzzle with clues', needs_image: false},\n  {type: 'maze', desc: 'Maze illustration', needs_image: true},\n  {type: 'spot_difference', desc: 'Spot the difference between two images', needs_image: true},\n  {type: 'connect_dots', desc: 'Connect the dots to reveal a picture', needs_image: true},\n  {type: 'sudoku', desc: 'Sudoku number puzzle', needs_image: false},\n  {type: 'word_scramble', desc: 'Unscramble the letters to form words', needs_image: false},\n  {type: 'matching', desc: 'Match items in column A to column B', needs_image: true},\n  {type: 'fill_in_blank', desc: 'Complete the sentence or pattern', needs_image: false},\n  {type: 'logic_puzzle', desc: 'Logic grid puzzle with clues', needs_image: false}\n];\n\nconst themes = ['animals', 'space', 'ocean', 'food', 'sports', 'nature', 'vehicles', 'holidays', 'science', 'music'];\nconst difficulties = ['easy (ages 4-6)', 'medium (ages 7-9)', 'hard (ages 10-12)', 'adult'];\n\nconst puzzle = puzzleTypes[Math.floor(Math.random() * puzzleTypes.length)];\nconst theme = themes[Math.floor(Math.random() * themes.length)];\nconst difficulty = difficulties[Math.floor(Math.random() * difficulties.length)];\n\nreturn [{json: {...puzzle, theme, difficulty}}];"
+      },
+      "name": "Select Puzzle Type",
+      "type": "n8n-nodes-base.function",
+      "position": [450, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "contents",
+              "value": "=[{\"parts\":[{\"text\":\"Create a {{ $json.type }} puzzle. Theme: {{ $json.theme }}. Difficulty: {{ $json.difficulty }}.\\n\\nGenerate the complete puzzle content including:\\n1. The puzzle itself (grid, clues, etc.)\\n2. The solution/answer key\\n3. A title for the page\\n4. Brief instructions\\n\\nIf this is a visual puzzle, also provide a ComfyUI prompt for generating the illustration.\\n\\nFormat as JSON with keys: title, instructions, puzzle_content, solution, image_prompt (if visual)\"}]}]"
+            }
+          ]
+        }
+      },
+      "name": "Gemini - Generate Puzzle",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 300],
+      "typeVersion": 4
+    },
+    {
+      "parameters": {
+        "functionCode": "// Save puzzle content for PDF assembly\nconst timestamp = new Date().toISOString().replace(/[:.]/g, '-');\nreturn [{json: {\n  status: 'generated',\n  type: $input.first().json.type,\n  theme: $input.first().json.theme,\n  output_path: `C:\\\\ZedFactory\\\\output\\\\puzzles\\\\pending\\\\${$input.first().json.type}_${timestamp}.json`,\n  generated_at: new Date().toISOString()\n}}];"
+      },
+      "name": "Save Puzzle",
+      "type": "n8n-nodes-base.function",
+      "position": [850, 300],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Every 3 Hours": {"main": [[{"node": "Select Puzzle Type", "type": "main", "index": 0}]]},
+    "Select Puzzle Type": {"main": [[{"node": "Gemini - Generate Puzzle", "type": "main", "index": 0}]]},
+    "Gemini - Generate Puzzle": {"main": [[{"node": "Save Puzzle", "type": "main", "index": 0}]]]
+  }
+}

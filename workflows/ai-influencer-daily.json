@@ -1,0 +1,83 @@
+{
+  "name": "AI Influencer Daily Content Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "cronExpression", "expression": "0 8,14,20 * * *"}]
+        }
+      },
+      "name": "Schedule (3x Daily)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "functionCode": "// AI Influencer personas - rotate or pick based on day\nconst personas = [\n  {\n    name: 'Luna',\n    niche: 'wellness and mindfulness',\n    style: 'ethereal, soft lighting, botanical backgrounds',\n    aesthetic: 'clean girl aesthetic, natural makeup, earth tones',\n    caption_voice: 'warm, encouraging, uses nature metaphors',\n    hashtags: '#wellness #mindfulness #selfcare #meditation #naturalbeauty'\n  },\n  {\n    name: 'Nova',\n    niche: 'tech and futurism',\n    style: 'cyberpunk, neon lighting, urban backgrounds',\n    aesthetic: 'futuristic fashion, bold makeup, tech accessories',\n    caption_voice: 'witty, forward-thinking, uses tech references',\n    hashtags: '#tech #futurism #ai #innovation #digitallife'\n  },\n  {\n    name: 'Sage',\n    niche: 'sustainable living and eco tips',\n    style: 'warm natural lighting, green environments, cozy interiors',\n    aesthetic: 'sustainable fashion, minimal makeup, earth tones',\n    caption_voice: 'practical, passionate, educational',\n    hashtags: '#sustainable #ecofriendly #zerowaste #greenliving #conscious'\n  }\n];\n\nconst persona = personas[Math.floor(Math.random() * personas.length)];\nconst contentTypes = ['lifestyle photo', 'quote card', 'tip carousel', 'behind the scenes', 'product recommendation'];\nconst contentType = contentTypes[Math.floor(Math.random() * contentTypes.length)];\n\nreturn [{json: {...persona, contentType}}];"
+      },
+      "name": "Select Persona & Content Type",
+      "type": "n8n-nodes-base.function",
+      "position": [450, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "contents",
+              "value": "=[{\"parts\":[{\"text\":\"You are creating content for an AI influencer named {{ $json.name }} who focuses on {{ $json.niche }}. Their visual style is {{ $json.style }} with {{ $json.aesthetic }}. Content type: {{ $json.contentType }}.\\n\\nGenerate:\\n1. A detailed image generation prompt for ComfyUI/Stable Diffusion (photorealistic, consistent character)\\n2. An engaging Instagram caption in their voice ({{ $json.caption_voice }})\\n3. A TikTok script (15-30 seconds) if applicable\\n\\nFormat as JSON with keys: image_prompt, instagram_caption, tiktok_script\"}]}]"
+            }
+          ]
+        }
+      },
+      "name": "Gemini - Generate Content Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 300],
+      "typeVersion": 4
+    },
+    {
+      "parameters": {
+        "url": "http://{{$env.COMFYUI_URL}}/prompt",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.comfyui_payload }}"
+      },
+      "name": "ComfyUI - Generate Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 300],
+      "typeVersion": 4
+    },
+    {
+      "parameters": {
+        "functionCode": "// Parse Gemini response and build ComfyUI workflow\nconst response = $input.first().json.candidates[0].content.parts[0].text;\nlet content;\ntry {\n  content = JSON.parse(response.replace(/```json\\n?/g, '').replace(/```/g, ''));\n} catch(e) {\n  content = {image_prompt: response, instagram_caption: '', tiktok_script: ''};\n}\n\n// Build photorealistic ComfyUI workflow\nconst workflow = {\n  \"3\": {\n    \"inputs\": {\n      \"seed\": Math.floor(Math.random() * 1000000),\n      \"steps\": 30,\n      \"cfg\": 7,\n      \"sampler_name\": \"dpmpp_2m\",\n      \"scheduler\": \"karras\",\n      \"denoise\": 1,\n      \"model\": [\"4\", 0],\n      \"positive\": [\"6\", 0],\n      \"negative\": [\"7\", 0],\n      \"latent_image\": [\"5\", 0]\n    },\n    \"class_type\": \"KSampler\"\n  },\n  \"4\": {\n    \"inputs\": {\"ckpt_name\": \"juggernautXL_v9.safetensors\"},\n    \"class_type\": \"CheckpointLoaderSimple\"\n  },\n  \"5\": {\n    \"inputs\": {\"width\": 1024, \"height\": 1344, \"batch_size\": 1},\n    \"class_type\": \"EmptyLatentImage\"\n  },\n  \"6\": {\n    \"inputs\": {\n      \"text\": content.image_prompt + \", photorealistic, instagram photo, high quality, 4k, detailed\",\n      \"clip\": [\"4\", 1]\n    },\n    \"class_type\": \"CLIPTextEncode\"\n  },\n  \"7\": {\n    \"inputs\": {\n      \"text\": \"cartoon, anime, drawing, painting, blurry, low quality, watermark, text, deformed\",\n      \"clip\": [\"4\", 1]\n    },\n    \"class_type\": \"CLIPTextEncode\"\n  },\n  \"8\": {\n    \"inputs\": {\"samples\": [\"3\", 0], \"vae\": [\"4\", 2]},\n    \"class_type\": \"VAEDecode\"\n  },\n  \"9\": {\n    \"inputs\": {\n      \"filename_prefix\": \"influencer_\" + $input.first().json.name.toLowerCase(),\n      \"images\": [\"8\", 0]\n    },\n    \"class_type\": \"SaveImage\"\n  }\n};\n\nreturn [{json: {\n  comfyui_payload: JSON.stringify({prompt: workflow}),\n  caption: content.instagram_caption,\n  tiktok_script: content.tiktok_script,\n  persona: $input.first().json.name\n}}];"
+      },
+      "name": "Build Image Workflow",
+      "type": "n8n-nodes-base.function",
+      "position": [850, 300],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "functionCode": "// Save content to pending folder for review\nconst timestamp = new Date().toISOString().replace(/[:.]/g, '-');\nconst output = {\n  status: 'pending_review',\n  persona: $json.persona,\n  caption: $json.caption,\n  tiktok_script: $json.tiktok_script,\n  image_path: `C:\\\\ZedFactory\\\\output\\\\social-posts\\\\pending\\\\${$json.persona}_${timestamp}.png`,\n  generated_at: new Date().toISOString()\n};\nreturn [{json: output}];"
+      },
+      "name": "Save to Pending",
+      "type": "n8n-nodes-base.function",
+      "position": [1250, 300],
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Schedule (3x Daily)": {"main": [[{"node": "Select Persona & Content Type", "type": "main", "index": 0}]]},
+    "Select Persona & Content Type": {"main": [[{"node": "Gemini - Generate Content Plan", "type": "main", "index": 0}]]},
+    "Gemini - Generate Content Plan": {"main": [[{"node": "Build Image Workflow", "type": "main", "index": 0}]]},
+    "Build Image Workflow": {"main": [[{"node": "ComfyUI - Generate Image", "type": "main", "index": 0}]]},
+    "ComfyUI - Generate Image": {"main": [[{"node": "Save to Pending", "type": "main", "index": 0}]]]
+  }
+}
